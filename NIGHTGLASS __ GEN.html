@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>NIGHTGLASS // GEN</title>
+<style>
+:root{--bg:#07050b;--panel:#120c1e;--violet:#8a3ffc;--neon:#c084fc;--dim:#9a8ab5;--line:#2a1f3d;color-scheme:dark;}
+*{box-sizing:border-box;margin:0;padding:0;}
+html,body{height:100%;}
+body{background:radial-gradient(600px 300px at 80% -10%,rgba(138,63,252,.22),transparent 60%),var(--bg);
+color:#e8e2f5;font-family:ui-monospace,Menlo,Consolas,monospace;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);}
+.wrap{max-width:760px;margin:0 auto;padding:40px 20px 80px;}
+h1{font-family:ui-sans-serif,system-ui,sans-serif;font-size:clamp(30px,7vw,46px);letter-spacing:-.02em;
+background:linear-gradient(135deg,#f3eaff,var(--neon) 60%,var(--violet));-webkit-background-clip:text;background-clip:text;color:transparent;}
+.tag{color:var(--dim);font-size:13.5px;margin-top:8px;max-width:520px;line-height:1.5;}
+form{margin-top:28px;display:flex;flex-direction:column;gap:10px;}
+textarea{background:var(--panel);border:1px solid var(--line);color:#e8e2f5;font-family:inherit;font-size:14px;
+padding:14px;resize:vertical;min-height:90px;}
+textarea:focus-visible{outline:2px solid var(--neon);outline-offset:2px;}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;}
+select,button{font-family:inherit;font-size:13.5px;padding:10px 14px;background:var(--panel);color:#e8e2f5;border:1px solid var(--line);}
+button{background:var(--violet);color:#fff;border:none;cursor:pointer;}
+button:disabled{opacity:.5;cursor:default;}
+button:hover:not(:disabled){background:#9950fd;}
+.hint{color:var(--dim);font-size:12px;}
+.out{margin-top:30px;display:none;}
+.out.show{display:block;}
+.barline{display:flex;justify-content:space-between;align-items:center;color:var(--dim);font-size:12px;margin-bottom:8px;}
+pre{background:var(--panel);border:1px solid var(--line);border-top:3px solid var(--violet);
+padding:18px;font-size:13px;line-height:1.55;overflow-x:auto;white-space:pre-wrap;word-break:break-word;color:#d9cdf0;max-height:60vh;overflow-y:auto;}
+.actions{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;}
+.actions button{background:var(--panel);color:var(--neon);}
+.actions button:hover:not(:disabled){background:#1c1430;}
+.status{color:var(--dim);font-size:12.5px;margin-top:10px;min-height:16px;}
+footer{margin-top:60px;color:var(--dim);font-size:12px;border-top:1px solid var(--line);padding-top:16px;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>NIGHTGLASS // GEN</h1>
+  <p class="tag">Describe any program — script, bot, page, tool, game snippet — and get working code back. No topic limits beyond the usual safety ones.</p>
+
+  <form id="f">
+    <textarea id="prompt" placeholder="e.g. a Python script that renames files in a folder by date, or a Discord bot command that bans spammers..."></textarea>
+    <div class="row">
+      <select id="lang">
+        <option value="">any language (let it choose)</option>
+        <option>Python</option><option>JavaScript</option><option>Kotlin</option>
+        <option>Java</option><option>C++</option><option>C#</option><option>PowerShell</option><option>HTML/CSS/JS</option>
+      </select>
+      <button type="submit" id="go">Generate</button>
+      <span class="hint">Ctrl+Enter also works</span>
+    </div>
+  </form>
+
+  <div class="status" id="status"></div>
+
+  <div class="out" id="out">
+    <div class="barline"><span id="outlabel">output</span><span id="outmeta"></span></div>
+    <pre id="code"></pre>
+    <div class="actions">
+      <button id="copy" type="button">Copy</button>
+      <button id="save" type="button">Save file</button>
+    </div>
+  </div>
+
+  <footer>NIGHTGLASS — built in the dark, shipped in violet</footer>
+</div>
+
+<script>
+let sample, downloads;
+let lastCode = "", lastExt = "txt";
+
+const extFor = (lang) => ({
+  Python:"py", JavaScript:"js", Kotlin:"kt", Java:"java",
+  "C++":"cpp", "C#":"cs", PowerShell:"ps1", "HTML/CSS/JS":"html"
+}[lang] || "txt");
+
+async function init(){
+  sample = await claude.use("sample");
+  downloads = await claude.use("downloads");
+  if(!sample){
+    document.getElementById("status").textContent = "AI generation isn't available in this view.";
+    document.getElementById("go").disabled = true;
+  }
+}
+init();
+
+document.getElementById("f").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const prompt = document.getElementById("prompt").value.trim();
+  if(!prompt || !sample) return;
+  const lang = document.getElementById("lang").value;
+  const go = document.getElementById("go");
+  const status = document.getElementById("status");
+  const out = document.getElementById("out");
+  const code = document.getElementById("code");
+  const outmeta = document.getElementById("outmeta");
+
+  go.disabled = true;
+  status.textContent = "Generating...";
+  out.classList.remove("show");
+  code.textContent = "";
+
+  const instruction = `You generate complete, working code for whatever the user describes — any kind of program, script, bot, snippet, or page, in any language, no exceptions beyond standard safety limits.
+${lang ? `Target language: ${lang}.` : "Pick the most sensible language for the request."}
+Rules:
+- Output ONLY the code, no explanation before or after, no markdown code fences.
+- If setup steps or dependencies are essential to running it, add them as brief comments at the top of the code.
+- Make it complete and runnable, not a fragment.
+
+Request: ${prompt}`;
+
+  try{
+    const res = await sample(instruction, {
+      onText: ({text}) => { code.textContent = text; },
+      modelTier: "complex"
+    });
+    lastCode = res.text.replace(/^```[a-z]*\n?/i,"").replace(/```$/,"").trim();
+    code.textContent = lastCode;
+    lastExt = extFor(lang) || "txt";
+    outmeta.textContent = lang || "auto-detected";
+    out.classList.add("show");
+    status.textContent = res.truncated ? "Done (output may be truncated)." : "Done.";
+  }catch(err){
+    status.textContent = err?.code === "not_granted"
+      ? "Generation permission was declined."
+      : err?.code === "rate_limited"
+      ? "Rate limited — try again shortly."
+      : "Generation failed. Try rephrasing the request.";
+  }finally{
+    go.disabled = false;
+  }
+});
+
+document.getElementById("prompt").addEventListener("keydown", (e) => {
+  if(e.ctrlKey && e.key === "Enter") document.getElementById("f").requestSubmit();
+});
+
+document.getElementById("copy").addEventListener("click", async () => {
+  try{ await navigator.clipboard.writeText(lastCode); 
+    const b = document.getElementById("copy"); const old = b.textContent;
+    b.textContent = "Copied"; setTimeout(()=>b.textContent=old, 1200);
+  }catch(e){}
+});
+
+document.getElementById("save").addEventListener("click", async () => {
+  if(!downloads || !lastCode) return;
+  try{
+    await downloads.save({filename: `nightglass-output.${lastExt}`, data: lastCode});
+  }catch(e){}
+});
+</script>
+</body>
+</html>
